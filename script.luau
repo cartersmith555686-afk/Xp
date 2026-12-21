@@ -5,6 +5,7 @@ local Lighting = game:GetService("Lighting")
 
 local player = Players.LocalPlayer
 local mouse = player:GetMouse()
+local cam = workspace.CurrentCamera
 local pgui = player:WaitForChild("PlayerGui")
 if pgui:FindFirstChild("NeonLocalPanel") then pgui.NeonLocalPanel:Destroy() end
 
@@ -12,23 +13,16 @@ local selectedPlayer = nil
 local waypoints = {}
 local savedCFrame = nil
 
--- Active Toggles State
 local state = {
-	Fly = false,
-	Noclip = false,
-	InfJump = false,
-	ClickTP = false,
-	ESP = false,
-	Fullbright = false,
-	Spin = false,
-	LowGrav = false
+	Fly = false, Noclip = false, InfJump = false, ClickTP = false,
+	ESP = false, Fullbright = false, Spin = false, LowGrav = false,
+	BHop = false, SwimAir = false, Xray = false, RainbowChar = false,
+	AntiAFK = true, WalkOnWater = false
 }
 
 local origLighting = {
-	Brightness = Lighting.Brightness,
-	ClockTime = Lighting.ClockTime,
-	FogEnd = Lighting.FogEnd,
-	Ambient = Lighting.Ambient
+	Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime,
+	FogEnd = Lighting.FogEnd, Ambient = Lighting.Ambient
 }
 
 local function getChar()
@@ -45,11 +39,17 @@ local function teleportTo(cf)
 		r.CFrame = cf
 	end
 end
+player.Idled:Connect(function()
+	if state.AntiAFK then
+		local vu = game:GetService("VirtualUser")
+		vu:CaptureController()
+		vu:ClickButton2(Vector2.new())
+	end
+end)
 
--- Fly, Noclip, Spin, & ESP Loops
-local flyBV, flyBG
+local flyBV, flyBG, waterPart
 RunService.Stepped:Connect(function()
-	local c, _, r = getChar()
+	local c, h, r = getChar()
 	if not c or not r then return end
 	if state.Noclip then
 		for _, p in ipairs(c:GetDescendants()) do
@@ -57,14 +57,31 @@ RunService.Stepped:Connect(function()
 		end
 	end
 	if state.Spin then
-		r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(25), 0)
+		r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(30), 0)
+	end
+	if state.BHop and h and h.FloorMaterial ~= Enum.Material.Air and h.MoveDirection.Magnitude > 0 then
+		h:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+	if state.SwimAir and h then
+		h:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+		h:ChangeState(Enum.HumanoidStateType.Swimming)
+	end
+	if state.WalkOnWater then
+		if not waterPart then
+			waterPart = Instance.new("Part", workspace)
+			waterPart.Size = Vector3.new(30, 1, 30)
+			waterPart.Anchored = true
+			waterPart.Transparency = 1
+		end
+		waterPart.CFrame = CFrame.new(r.Position.X, -0.5, r.Position.Z)
+	elseif waterPart then
+		waterPart:Destroy()
+		waterPart = nil
 	end
 end)
-
 RunService.RenderStepped:Connect(function()
-	local _, h, r = getChar()
+	local c, h, r = getChar()
 	if state.Fly and h and r then
-		local cam = workspace.CurrentCamera
 		if not flyBV or flyBV.Parent ~= r then
 			flyBV = Instance.new("BodyVelocity", r)
 			flyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
@@ -72,15 +89,18 @@ RunService.RenderStepped:Connect(function()
 			flyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
 			flyBG.P = 9e4
 		end
-		local dir = h.MoveDirection
 		local up = UserInputService:IsKeyDown(Enum.KeyCode.Space) and 1 or (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) and -1 or 0)
-		local look = cam.CFrame.LookVector
-		local moveVec = (dir.Magnitude > 0 and (cam.CFrame:VectorToWorldSpace(Vector3.new(0, 0, -1)) * 0 + dir) or Vector3.zero)
-		flyBV.Velocity = (moveVec + Vector3.new(0, up, 0)) * 75
-		flyBG.CFrame = CFrame.new(r.Position, r.Position + look)
+		flyBV.Velocity = (h.MoveDirection + Vector3.new(0, up, 0)) * 85
+		flyBG.CFrame = CFrame.new(r.Position, r.Position + cam.CFrame.LookVector)
 	else
 		if flyBV then flyBV:Destroy(); flyBV = nil end
 		if flyBG then flyBG:Destroy(); flyBG = nil end
+	end
+	if state.RainbowChar and c then
+		local col = Color3.fromHSV((tick() * 0.5) % 1, 1, 1)
+		for _, p in ipairs(c:GetDescendants()) do
+			if p:IsA("BasePart") then p.Color = col end
+		end
 	end
 end)
 
@@ -107,38 +127,49 @@ local function toggleESP(on)
 				hl.Name = "AdminESP"
 				hl.FillColor = Color3.fromRGB(0, 225, 255)
 				hl.OutlineColor = Color3.new(1, 1, 1)
-				hl.FillTransparency = 0.5
+				hl.FillTransparency = 0.45
 			end
 		end
 	end
 end
-
--- Build UI
 local gui = Instance.new("ScreenGui", pgui)
-gui.Name = "NeonLocalPanel"; gui.ResetOnSpawn = false
+gui.Name = "NeonLocalPanel"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local tog = Instance.new("TextButton", gui)
-tog.Size = UDim2.new(0, 110, 0, 32); tog.Position = UDim2.new(0, 14, 0.5, -16)
-tog.BackgroundColor3 = Color3.fromRGB(18, 20, 28); tog.Text = "⚡ PANEL"
-tog.Font = Enum.Font.GothamBold; tog.TextSize = 13; tog.TextColor3 = Color3.fromRGB(0, 225, 255)
+tog.Size = UDim2.new(0, 105, 0, 34)
+tog.Position = UDim2.new(0, 12, 0.5, -17)
+tog.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
+tog.Text = "⚡ PANEL"
+tog.Font = Enum.Font.GothamBlack
+tog.TextSize = 13
+tog.TextColor3 = Color3.fromRGB(0, 225, 255)
+tog.ZIndex = 20
 Instance.new("UICorner", tog).CornerRadius = UDim.new(0, 8)
 Instance.new("UIStroke", tog).Color = Color3.fromRGB(0, 225, 255)
 
 local main = Instance.new("Frame", gui)
-main.Size = UDim2.new(0, 560, 0, 400); main.Position = UDim2.new(0.5, -280, 0.5, -200)
-main.BackgroundColor3 = Color3.fromRGB(15, 17, 24)
+main.Size = UDim2.new(0, 580, 0, 415)
+main.Position = UDim2.new(0.5, -290, 0.5, -207)
+main.BackgroundColor3 = Color3.fromRGB(14, 16, 23)
+main.Visible = true
+main.ZIndex = 5
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 Instance.new("UIStroke", main).Color = Color3.fromRGB(0, 225, 255)
 
 local hdr = Instance.new("Frame", main)
-hdr.Size = UDim2.new(1, 0, 0, 40); hdr.BackgroundColor3 = Color3.fromRGB(22, 25, 36)
+hdr.Size = UDim2.new(1, 0, 0, 40)
+hdr.BackgroundColor3 = Color3.fromRGB(22, 25, 36)
+hdr.ZIndex = 6
 Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 12)
 
--- Smooth PC & Mobile Dragging on Header
 local dragging, dragStart, startPos
 hdr.InputBegan:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		dragging = true; dragStart = i.Position; startPos = main.Position
+		dragging = true
+		dragStart = i.Position
+		startPos = main.Position
 	end
 end)
 UserInputService.InputChanged:Connect(function(i)
@@ -148,193 +179,245 @@ UserInputService.InputChanged:Connect(function(i)
 	end
 end)
 UserInputService.InputEnded:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+local ttl = Instance.new("TextLabel", hdr)
+ttl.Size = UDim2.new(0.45, 0, 1, 0)
+ttl.Position = UDim2.new(0, 14, 0, 0)
+ttl.BackgroundTransparency = 1
+ttl.Text = "⚡ OVERLORD // LOCAL"
+ttl.Font = Enum.Font.GothamBlack
+ttl.TextSize = 13
+ttl.TextColor3 = Color3.new(1, 1, 1)
+ttl.TextXAlignment = Enum.TextXAlignment.Left
+ttl.ZIndex = 7
+
+local pCycleBtn = Instance.new("TextButton", hdr)
+pCycleBtn.Size = UDim2.new(0, 155, 0, 26)
+pCycleBtn.Position = UDim2.new(1, -198, 0.5, -13)
+pCycleBtn.BackgroundColor3 = Color3.fromRGB(32, 37, 52)
+pCycleBtn.Text = "Target: None"
+pCycleBtn.Font = Enum.Font.GothamBold
+pCycleBtn.TextSize = 11
+pCycleBtn.TextColor3 = Color3.fromRGB(0, 225, 255)
+pCycleBtn.ZIndex = 10
+Instance.new("UICorner", pCycleBtn).CornerRadius = UDim.new(0, 6)
+
+local pIdx = 0
+pCycleBtn.Activated:Connect(function()
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player then table.insert(list, p) end
+	end
+	if #list == 0 then
+		selectedPlayer = nil
+		pCycleBtn.Text = "Target: None"
+		return
+	end
+	pIdx = (pIdx % #list) + 1
+	selectedPlayer = list[pIdx]
+	pCycleBtn.Text = "Target: " .. selectedPlayer.Name
 end)
 
-local ttl = Instance.new("TextLabel", hdr)
-ttl.Size = UDim2.new(0.7, 0, 1, 0); ttl.Position = UDim2.new(0, 14, 0, 0); ttl.BackgroundTransparency = 1
-ttl.Text = "⚡ LOCAL OVERLORD // " .. player.Name:upper(); ttl.Font = Enum.Font.GothamBlack; ttl.TextSize = 13
-ttl.TextColor3 = Color3.new(1, 1, 1); ttl.TextXAlignment = Enum.TextXAlignment.Left
-
 local cls = Instance.new("TextButton", hdr)
-cls.Size = UDim2.new(0, 26, 0, 26); cls.Position = UDim2.new(1, -32, 0.5, -13)
-cls.BackgroundColor3 = Color3.fromRGB(220, 53, 69); cls.Text = "X"
-cls.Font = Enum.Font.GothamBold; cls.TextSize = 12; cls.TextColor3 = Color3.new(1, 1, 1)
+cls.Size = UDim2.new(0, 28, 0, 28)
+cls.Position = UDim2.new(1, -34, 0.5, -14)
+cls.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
+cls.Text = "X"
+cls.Font = Enum.Font.GothamBlack
+cls.TextSize = 13
+cls.TextColor3 = Color3.new(1, 1, 1)
+cls.ZIndex = 15
 Instance.new("UICorner", cls).CornerRadius = UDim.new(0, 6)
-local side = Instance.new("ScrollingFrame", main)
-side.Size = UDim2.new(0, 135, 1, -92); side.Position = UDim2.new(0, 8, 0, 45)
-side.BackgroundColor3 = Color3.fromRGB(20, 23, 33); side.ScrollBarThickness = 3
-side.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Instance.new("UICorner", side).CornerRadius = UDim.new(0, 8)
-Instance.new("UIListLayout", side).Padding = UDim.new(0, 4)
 
-local function refreshPlayers()
-	if not side.Parent then return end
-	for _, c in ipairs(side:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player then
-			local b = Instance.new("TextButton", side)
-			b.Size = UDim2.new(1, -6, 0, 26); b.Font = Enum.Font.GothamSemibold; b.TextSize = 11
-			b.BackgroundColor3 = (selectedPlayer == p) and Color3.fromRGB(0, 180, 216) or Color3.fromRGB(30, 34, 48)
-			b.TextColor3 = (selectedPlayer == p) and Color3.fromRGB(10, 12, 18) or Color3.fromRGB(230, 235, 245)
-			b.Text = p.Name
-			Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-			b.MouseButton1Click:Connect(function() selectedPlayer = p; refreshPlayers() end)
-		end
-	end
+local function setPanelOpen(open)
+	dragging = false
+	main.Visible = open
 end
-Players.PlayerAdded:Connect(refreshPlayers); Players.PlayerRemoving:Connect(refreshPlayers); refreshPlayers()
+cls.Activated:Connect(function() setPanelOpen(false) end)
+tog.Activated:Connect(function() setPanelOpen(not main.Visible) end)
+local tabSide = Instance.new("ScrollingFrame", main)
+tabSide.Size = UDim2.new(0, 132, 1, -92)
+tabSide.Position = UDim2.new(0, 8, 0, 46)
+tabSide.BackgroundColor3 = Color3.fromRGB(20, 23, 33)
+tabSide.ScrollBarThickness = 2
+tabSide.AutomaticCanvasSize = Enum.AutomaticSize.Y
+tabSide.ZIndex = 6
+Instance.new("UICorner", tabSide).CornerRadius = UDim.new(0, 8)
+local sLay = Instance.new("UIListLayout", tabSide)
+sLay.Padding = UDim.new(0, 5)
+local sPad = Instance.new("UIPadding", tabSide)
+sPad.PaddingTop = UDim.new(0, 6)
+sPad.PaddingLeft = UDim.new(0, 6)
+sPad.PaddingRight = UDim.new(0, 6)
 
--- Bottom Custom Waypoint / Coordinate Teleport Bar
 local tpBar = Instance.new("Frame", main)
-tpBar.Size = UDim2.new(1, -16, 0, 34); tpBar.Position = UDim2.new(0, 8, 1, -42)
+tpBar.Size = UDim2.new(1, -16, 0, 34)
+tpBar.Position = UDim2.new(0, 8, 1, -42)
 tpBar.BackgroundColor3 = Color3.fromRGB(20, 23, 33)
+tpBar.ZIndex = 6
 Instance.new("UICorner", tpBar).CornerRadius = UDim.new(0, 8)
 
 local coordBox = Instance.new("TextBox", tpBar)
-coordBox.Size = UDim2.new(1, -135, 1, -8); coordBox.Position = UDim2.new(0, 6, 0, 4)
-coordBox.BackgroundColor3 = Color3.fromRGB(12, 14, 20); coordBox.Text = ""
-coordBox.PlaceholderText = "X, Y, Z or Waypoint Name..."
-coordBox.Font = Enum.Font.GothamSemibold; coordBox.TextSize = 12; coordBox.TextColor3 = Color3.new(1, 1, 1)
+coordBox.Size = UDim2.new(1, -135, 1, -8)
+coordBox.Position = UDim2.new(0, 6, 0, 4)
+coordBox.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+coordBox.Text = ""
+coordBox.PlaceholderText = "X,Y,Z | Waypoint Name | Speed #..."
+coordBox.Font = Enum.Font.GothamSemibold
+coordBox.TextSize = 12
+coordBox.TextColor3 = Color3.new(1, 1, 1)
+coordBox.ZIndex = 7
 coordBox.ClearTextOnFocus = false
 Instance.new("UICorner", coordBox).CornerRadius = UDim.new(0, 6)
 
 local tpBtn = Instance.new("TextButton", tpBar)
-tpBtn.Size = UDim2.new(0, 118, 1, -8); tpBtn.Position = UDim2.new(1, -124, 0, 4)
-tpBtn.BackgroundColor3 = Color3.fromRGB(0, 225, 255); tpBtn.Text = "TP / SAVE"
-tpBtn.Font = Enum.Font.GothamBlack; tpBtn.TextSize = 11; tpBtn.TextColor3 = Color3.fromRGB(10, 12, 18)
+tpBtn.Size = UDim2.new(0, 118, 1, -8)
+tpBtn.Position = UDim2.new(1, -124, 0, 4)
+tpBtn.BackgroundColor3 = Color3.fromRGB(0, 225, 255)
+tpBtn.Text = "TP / SAVE"
+tpBtn.Font = Enum.Font.GothamBlack
+tpBtn.TextSize = 11
+tpBtn.TextColor3 = Color3.fromRGB(10, 12, 18)
+tpBtn.ZIndex = 8
 Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
 
-local tabBar = Instance.new("Frame", main)
-tabBar.Size = UDim2.new(1, -160, 0, 28); tabBar.Position = UDim2.new(0, 150, 0, 45); tabBar.BackgroundTransparency = 1
-local tLay = Instance.new("UIListLayout", tabBar); tLay.FillDirection = Enum.FillDirection.Horizontal; tLay.Padding = UDim.new(0, 5)
-
 local area = Instance.new("ScrollingFrame", main)
-area.Size = UDim2.new(1, -160, 1, -128); area.Position = UDim2.new(0, 150, 0, 78)
-area.BackgroundColor3 = Color3.fromRGB(20, 23, 33); area.ScrollBarThickness = 3; area.AutomaticCanvasSize = Enum.AutomaticSize.Y
+area.Size = UDim2.new(1, -156, 1, -92)
+area.Position = UDim2.new(0, 148, 0, 46)
+area.BackgroundColor3 = Color3.fromRGB(20, 23, 33)
+area.ScrollBarThickness = 3
+area.AutomaticCanvasSize = Enum.AutomaticSize.Y
+area.ZIndex = 6
 Instance.new("UICorner", area).CornerRadius = UDim.new(0, 8)
-local grid = Instance.new("UIGridLayout", area); grid.CellSize = UDim2.new(0, 185, 0, 34); grid.CellPadding = UDim.new(0, 6, 0, 6)
-
+local grid = Instance.new("UIGridLayout", area)
+grid.CellSize = UDim2.new(0, 195, 0, 34)
+grid.CellPadding = UDim2.new(0, 6, 0, 6)
+local aPad = Instance.new("UIPadding", area)
+aPad.PaddingTop = UDim.new(0, 8)
+aPad.PaddingLeft = UDim.new(0, 8)
 local cats = {
-	{N="Movement", K="M", I={"Fly Toggle","Noclip Toggle","Inf Jump","Speed (65)","Normal Speed","Jump (130)","Normal Jump","Low Gravity","Spin Toggle"}},
-	{N="Teleports", K="T", I={"TP to Player","Save Spot","Load Spot","TP to Spawn","TP Sky (+250)","Click-TP Toggle"}},
-	{N="World & Visuals", K="W", I={"Player ESP","Fullbright","Day Time","Night Time","Remove Fog","Open Doors (Local)","Close Doors (Local)"}},
-	{N="Character", K="C", I={"Make Unflippable","Freeze Self","Unfreeze Self","Sit","Fling Self","Reset Char"}}
+	{N="🚀 Movement", K="M", I={"Fly Toggle","Noclip Toggle","Inf Jump","Auto BHop","Air Swim","Walk on Water","Speed (50)","Speed (120)","Normal Speed (16)","Jump (120)","Jump (220)","Normal Jump (50)"}},
+	{N="📍 Teleports", K="T", I={"TP to Target","TP Behind Target","Save Spot","Load Spot","TP to Spawn","TP Sky (+300)","TP Void Saver","Click-TP Toggle"}},
+	{N="👁️ Visuals & ESP", K="V", I={"Player ESP","X-Ray Map","Fullbright","Day Time","Sunset Time","Midnight","Remove Fog","Restore Lighting","FOV 110","FOV 70 (Default)"}},
+	{N="🎥 Camera & Target", K="CAM", I={"Spectate Target","Stop Spectate","Orbit Target","Fling Into Target","Look At Target","Unlock 3rd Person"}},
+	{N="🧍 Character", K="C", I={"Make Unflippable","Rainbow Body","Forcefield Body","Ghost Body","Normal Body","Freeze Self","Unfreeze Self","Sit","Lay Down","Spin Toggle","Reset Char"}},
+	{N="🌍 World & Local", K="W", I={"Low Gravity (45)","Zero Gravity (5)","Normal Gravity","Open Doors (Local)","Close Doors (Local)","Delete Touch Killers","Spawn Local Platform","Clear Local Parts"}},
+	{N="⚙️ Utility", K="U", I={"Anti-AFK: ON","Copy My Coords","Rejoin Server","FPS Boost (Low GFX)","Reset All Toggles"}}
 }
+
 local tBtns = {}
 local currentCat = cats[1]
+local orbitConn = nil
 
 local function loadCat(cat)
 	currentCat = cat
-	for _, c in ipairs(area:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+	for _, c in ipairs(area:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
 	for name, tb in pairs(tBtns) do
 		tb.BackgroundColor3 = (name == cat.N) and Color3.fromRGB(0, 225, 255) or Color3.fromRGB(28, 32, 45)
 		tb.TextColor3 = (name == cat.N) and Color3.fromRGB(10, 12, 18) or Color3.fromRGB(220, 225, 235)
 	end
-
 	local items = table.clone(cat.I)
 	if cat.K == "T" then
-		for wpName, _ in pairs(waypoints) do table.insert(items, "WP: " .. wpName) end
+		for wpName in pairs(waypoints) do
+			table.insert(items, "WP: " .. wpName)
+		end
 		for _, obj in ipairs(workspace:GetDescendants()) do
-			if obj:IsA("SpawnLocation") then table.insert(items, "Spawn: " .. obj.Name) end
+			if obj:IsA("SpawnLocation") then
+				table.insert(items, "Spawn: " .. obj.Name)
+			end
 		end
 	end
-
 	for _, act in ipairs(items) do
 		local b = Instance.new("TextButton", area)
-		b.BackgroundColor3 = Color3.fromRGB(32, 37, 52); b.Text = act; b.Font = Enum.Font.GothamBold
-		b.TextSize = 12; b.TextColor3 = Color3.fromRGB(240, 245, 255)
+		b.BackgroundColor3 = Color3.fromRGB(32, 37, 52)
+		b.Text = act
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 11
+		b.TextColor3 = Color3.fromRGB(240, 245, 255)
+		b.ZIndex = 7
 		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
 
-		b.MouseButton1Click:Connect(function()
-			local _, h, r = getChar()
+		b.Activated:Connect(function()
+			local c, h, r = getChar()
 			if cat.K == "M" then
 				if act == "Fly Toggle" then state.Fly = not state.Fly; b.Text = "Fly: " .. (state.Fly and "ON" or "OFF")
 				elseif act == "Noclip Toggle" then state.Noclip = not state.Noclip; b.Text = "Noclip: " .. (state.Noclip and "ON" or "OFF")
 				elseif act == "Inf Jump" then state.InfJump = not state.InfJump; b.Text = "Inf Jump: " .. (state.InfJump and "ON" or "OFF")
-				elseif act == "Speed (65)" and h then h.WalkSpeed = 65
-				elseif act == "Normal Speed" and h then h.WalkSpeed = 16
-				elseif act == "Jump (130)" and h then h.UseJumpPower = true; h.JumpPower = 130
-				elseif act == "Normal Jump" and h then h.UseJumpPower = true; h.JumpPower = 50
-				elseif act == "Low Gravity" then state.LowGrav = not state.LowGrav; workspace.Gravity = state.LowGrav and 45 or 196.2
-				elseif act == "Spin Toggle" then state.Spin = not state.Spin
+				elseif act == "Auto BHop" then state.BHop = not state.BHop; b.Text = "BHop: " .. (state.BHop and "ON" or "OFF")
+				elseif act == "Air Swim" then state.SwimAir = not state.SwimAir; if not state.SwimAir and h then h:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true) end
+				elseif act == "Walk on Water" then state.WalkOnWater = not state.WalkOnWater; b.Text = "Water Walk: " .. (state.WalkOnWater and "ON" or "OFF")
+				elseif act == "Speed (50)" and h then h.WalkSpeed = 50
+				elseif act == "Speed (120)" and h then h.WalkSpeed = 120
+				elseif act == "Normal Speed (16)" and h then h.WalkSpeed = 16
+				elseif act == "Jump (120)" and h then h.UseJumpPower = true; h.JumpPower = 120
+				elseif act == "Jump (220)" and h then h.UseJumpPower = true; h.JumpPower = 220
+				elseif act == "Normal Jump (50)" and h then h.UseJumpPower = true; h.JumpPower = 50
 				end
 			elseif cat.K == "T" then
-				if act == "TP to Player" and selectedPlayer and selectedPlayer.Character then
-					local tr = selectedPlayer.Character:FindFirstChild("HumanoidRootPart")
-					if tr then teleportTo(tr.CFrame * CFrame.new(0, 0, -4)) end
-				elseif act == "Save Spot" and r then savedCFrame = r.CFrame; b.Text = "Spot Saved!"
+				local tr = selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart")
+				if act == "TP to Target" and tr then teleportTo(tr.CFrame + Vector3.new(0, 3, 0))
+				elseif act == "TP Behind Target" and tr then teleportTo(tr.CFrame * CFrame.new(0, 0, 4))
+				elseif act == "Save Spot" and r then savedCFrame = r.CFrame; b.Text = "Saved!"
 				elseif act == "Load Spot" and savedCFrame then teleportTo(savedCFrame)
-				elseif act == "TP to Spawn" then
-					local sp = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
-					if sp then teleportTo(sp.CFrame + Vector3.new(0, 4, 0)) end
-				elseif act == "TP Sky (+250)" and r then teleportTo(r.CFrame + Vector3.new(0, 250, 0))
+				elseif act == "TP to Spawn" then local sp = workspace:FindFirstChildWhichIsA("SpawnLocation", true); if sp then teleportTo(sp.CFrame + Vector3.new(0, 4, 0)) end
+				elseif act == "TP Sky (+300)" and r then teleportTo(r.CFrame + Vector3.new(0, 300, 0))
+				elseif act == "TP Void Saver" then teleportTo(CFrame.new(0, 100, 0))
 				elseif act == "Click-TP Toggle" then state.ClickTP = not state.ClickTP; b.Text = "Click-TP: " .. (state.ClickTP and "ON" or "OFF")
-				elseif act:sub(1, 4) == "WP: " then
-					local cf = waypoints[act:sub(5)]
-					if cf then teleportTo(cf) end
-				elseif act:sub(1, 7) == "Spawn: " then
-					local sName = act:sub(8)
-					for _, obj in ipairs(workspace:GetDescendants()) do
-						if obj:IsA("SpawnLocation") and obj.Name == sName then teleportTo(obj.CFrame + Vector3.new(0, 4, 0)) break end
+				elseif act:sub(1, 4) == "WP: " then local cf = waypoints[act:sub(5)]; if cf then teleportTo(cf) end
+				elseif act:sub(1, 7) == "Spawn: " then local sn = act:sub(8); for _, o in ipairs(workspace:GetDescendants()) do if o:IsA("SpawnLocation") and o.Name == sn then teleportTo(o.CFrame + Vector3.new(0, 4, 0)) break end end
+				end
+			elseif cat.K == "V" then
+				if act == "Player ESP" then state.ESP = not state.ESP; toggleESP(state.ESP)
+				elseif act == "X-Ray Map" then state.Xray = not state.Xray; for _, p in ipairs(workspace:GetDescendants()) do if p:IsA("BasePart") and not p:IsDescendantOf(c) then p.LocalTransparencyModifier = state.Xray and 0.65 or 0 end end
+				elseif act == "Fullbright" then state.Fullbright = not state.Fullbright; Lighting.Brightness = state.Fullbright and 3 or origLighting.Brightness; Lighting.Ambient = state.Fullbright and Color3.new(1,1,1) or origLighting.Ambient; Lighting.FogEnd = state.Fullbright and 1e6 or origLighting.FogEnd
+				elseif act == "Day Time" then Lighting.ClockTime = 14
+				elseif act == "Sunset Time" then Lighting.ClockTime = 18.5
+				elseif act == "Midnight" then Lighting.ClockTime = 0
+				elseif act == "Remove Fog" then Lighting.FogEnd = 1e6
+				elseif act == "Restore Lighting" then Lighting.Brightness = origLighting.Brightness; Lighting.ClockTime = origLighting.ClockTime; Lighting.FogEnd = origLighting.FogEnd; Lighting.Ambient = origLighting.Ambient
+				elseif act == "FOV 110" then cam.FieldOfView = 110
+				elseif act == "FOV 70 (Default)" then cam.FieldOfView = 70
+				end
+			elseif cat.K == "CAM" then
+				local th = selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChildOfClass("Humanoid")
+				local tr = selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart")
+				if act == "Spectate Target" and th then cam.CameraSubject = th
+				elseif act == "Stop Spectate" and h then cam.CameraSubject = h
+				elseif act == "Orbit Target" then
+					if orbitConn then orbitConn:Disconnect(); orbitConn = nil; b.Text = "Orbit Target" else
+						local ang = 0; b.Text = "Stop Orbit"
+						orbitConn = RunService.RenderStepped:Connect(function(dt) local tRoot = selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart"); if tRoot then ang += dt * 4; teleportTo(CFrame.new(tRoot.Position + Vector3.new(math.cos(ang)*7, 2, math.sin(ang)*7), tRoot.Position)) end end)
 					end
+				elseif act == "Fling Into Target" and tr and r then teleportTo(tr.CFrame); r.AssemblyLinearVelocity = Vector3.new(0, 400, 0)
+				elseif act == "Look At Target" and tr and r then teleportTo(CFrame.new(r.Position, Vector3.new(tr.Position.X, r.Position.Y, tr.Position.Z)))
+				elseif act == "Unlock 3rd Person" then player.CameraMaxZoomDistance = 400; player.CameraMode = Enum.CameraMode.Classic
+				end
+			elseif cat.K == "C" and c and h and r then
+				if act == "Make Unflippable" then h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false); h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false); local bg = r:FindFirstChild("AntiFlipGyro") or Instance.new("BodyGyro", r); bg.Name = "AntiFlipGyro"; bg.MaxTorque = Vector3.new(4e5, 0, 4e5); bg.P = 1e4; bg.CFrame = CFrame.new()
+				elseif act == "Rainbow Body" then state.RainbowChar = not state.RainbowChar
+				elseif act == "Forcefield Body" then for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") then p.Material = Enum.Material.ForceField end end
+				elseif act == "Ghost Body" then for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Transparency = 0.6 end end
+				elseif act == "Normal Body" then state.RainbowChar = false; for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Material = Enum.Material.Plastic; p.Transparency = 0 end end
+				elseif act == "Freeze Self" then r.Anchored = true
+				elseif act == "Unfreeze Self" then r.Anchored = false
+				elseif act == "Sit" then h.Sit = true
+				elseif act == "Lay Down" then r.CFrame = r.CFrame * CFrame.Angles(math.rad(90), 0, 0)
+				elseif act == "Spin Toggle" then state.Spin = not state.Spin
+				elseif act == "Reset Char" then h.Health = 0
 				end
 			elseif cat.K == "W" then
-				if act == "Player ESP" then state.ESP = not state.ESP; toggleESP(state.ESP)
-				elseif act == "Fullbright" then
-					state.Fullbright = not state.Fullbright
-					Lighting.Brightness = state.Fullbright and 3 or origLighting.Brightness
-					Lighting.Ambient = state.Fullbright and Color3.new(1, 1, 1) or origLighting.Ambient
-					Lighting.FogEnd = state.Fullbright and 1e5 or origLighting.FogEnd
-				elseif act == "Day Time" then Lighting.ClockTime = 14
-				elseif act == "Night Time" then Lighting.ClockTime = 0
-				elseif act == "Remove Fog" then Lighting.FogEnd = 1e6
-				elseif act:find("Doors") then
-					local open = act:find("Open") ~= nil
-					for _, d in ipairs(workspace:GetDescendants()) do
-						if d:IsA("BasePart") and d.Name:lower():find("door") then d.Transparency = open and 0.7 or 0; d.CanCollide = not open end
-					end
+				if act == "Low Gravity (45)" then workspace.Gravity = 45
+				elseif act == "Zero Gravity (5)" then workspace.Gravity = 5
+				elseif act == "Normal Gravity" then workspace.Gravity = 196.2
+				elseif act:find("Doors") then local open = act:find("Open") ~= nil; for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("BasePart") and d.Name:lower():find("door") then d.Transparency = open and 0.7 or 0; d.CanCollide = not open end end
+				elseif act == "Delete Touch Killers" then for _, ti in ipairs(workspace:GetDescendants()) do if ti:IsA("TouchTransmitter") and ti.Parent and ti.Parent.Name:lower():find("kill") then ti.Parent:Destroy() end end
+				elseif act == "Spawn Local Platform" and r then local p = Instance.new("Part", workspace); p.Name = "LocalAdminPart"; p.Size = Vector3.new(16, 1, 16); p.Anchored = true; p.Material = Enum.Material.Neon; p.Color = Color3.fromRGB(0, 225, 255); p.CFrame = r.CFrame * CFrame.new(0, -3.5, 0)
+				elseif act == "Clear Local Parts" then for _, p in ipairs(workspace:GetChildren()) do if p.Name == "LocalAdminPart" then p:Destroy() end end
 				end
-			elseif cat.K == "C" then
-				if act == "Make Unflippable" and h and r then
-					h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false); h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-					local bg = r:FindFirstChild("AntiFlipGyro") or Instance.new("BodyGyro", r)
-					bg.Name = "AntiFlipGyro"; bg.MaxTorque = Vector3.new(4e5, 0, 4e5); bg.P = 1e4; bg.CFrame = CFrame.new()
-				elseif act == "Freeze Self" and r then r.Anchored = true
-				elseif act == "Unfreeze Self" and r then r.Anchored = false
-				elseif act == "Sit" and h then h.Sit = true
-				elseif act == "Fling Self" and r then r.AssemblyLinearVelocity = Vector3.new(math.random(-150, 150), 300, math.random(-150, 150))
-				elseif act == "Reset Char" and h then h.Health = 0
-				end
-			end
-		end)
-	end
-end
-
-tpBtn.MouseButton1Click:Connect(function()
-	local txt = coordBox.Text
-	local x, y, z = txt:match("([%-%.%d]+)[,%s]+([%-%.%d]+)[,%s]+([%-%.%d]+)")
-	if x and y and z then
-		teleportTo(CFrame.new(tonumber(x), tonumber(y), tonumber(z)))
-	elseif txt ~= "" then
-		local _, _, r = getChar()
-		if r then
-			waypoints[txt] = r.CFrame
-			coordBox.Text = ""
-			if currentCat.K == "T" then loadCat(currentCat) end
-		end
-	end
-end)
-
-for _, cat in ipairs(cats) do
-	local tb = Instance.new("TextButton", tabBar)
-	tb.Size = UDim2.new(0, 92, 1, 0); tb.BackgroundColor3 = Color3.fromRGB(28, 32, 45); tb.Text = cat.N
-	tb.Font = Enum.Font.GothamBold; tb.TextSize = 10; tb.TextColor3 = Color3.fromRGB(220, 225, 235)
-	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 6)
-	tBtns[cat.N] = tb
-	tb.MouseButton1Click:Connect(function() loadCat(cat) end)
-end
-
-loadCat(cats[1])
-tog.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
-cls.MouseButton1Click:Connect(function() main.Visible = false end)
+			elseif cat.K == "U" then
+				if act:find("Anti-AFK") then state.AntiAFK = not state.AntiAFK; b.Text = "Anti-AFK: " .. (state.An
